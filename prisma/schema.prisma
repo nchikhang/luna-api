@@ -1,0 +1,109 @@
+// Luna English — database schema
+// Migrated from SQLite (mobile) to Postgres (server).
+//
+// Khác biệt quan trọng so với SQLite mobile:
+// - Thêm bảng users + relations
+// - Thêm `updated_at` cho cards (mobile chưa có) — phục vụ sync
+// - Thêm `deleted_at` cho soft-delete — sync engine cần biết row đã bị xóa ở thiết bị nào
+// - Thêm `version` (monotonic counter) để phát hiện conflict
+//
+// Khi conflict (cùng row, sửa ở 2 thiết bị): chọn bản có updated_at MUỘN HƠN.
+// Đây là last-write-wins (LWW), đơn giản và đủ tốt cho use case học từ vựng.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String    @map("password_hash")
+  displayName  String    @map("display_name")
+  level        String    @default("A1") // CEFRLevel: A1|A2|B1|B2|C1|C2
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  decks       Deck[]
+  cards       Card[]
+  reviewLogs  ReviewLog[]
+
+  @@map("users")
+}
+
+model Deck {
+  id          String    @id // client-generated (deck_xxx) để offline create work
+  userId      String    @map("user_id")
+  name        String
+  description String?
+  language    String    @default("en")
+
+  // Sync metadata
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at") // soft delete cho sync
+  version     Int       @default(1) // tăng mỗi lần update
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cards Card[]
+
+  @@index([userId, updatedAt])
+  @@map("decks")
+}
+
+model Card {
+  id                  String    @id // client-generated (card_xxx)
+  deckId              String    @map("deck_id")
+  userId              String    @map("user_id") // denormalized để query/authorize nhanh
+  word                String
+  meaning             String
+  pronunciation       String?
+  exampleSentence     String?   @map("example_sentence")
+  exampleTranslation  String?   @map("example_translation")
+  imageUrl            String?   @map("image_url")
+
+  // SRS fields (SM-2)
+  easeFactor     Float    @default(2.5) @map("ease_factor")
+  interval       Int      @default(0)
+  repetitions    Int      @default(0)
+  nextReviewAt   DateTime @default(now()) @map("next_review_at")
+  lastReviewedAt DateTime? @map("last_reviewed_at")
+
+  // Sync metadata
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+  version     Int       @default(1)
+
+  deck       Deck        @relation(fields: [deckId], references: [id], onDelete: Cascade)
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reviewLogs ReviewLog[]
+
+  @@index([userId, updatedAt])
+  @@index([deckId])
+  @@map("cards")
+}
+
+// Review logs là append-only — không sửa, không xóa.
+// Sync engine chỉ cần PUSH (client → server), không cần PULL về thiết bị cũ.
+// Dùng cho phân tích/stats ở server.
+model ReviewLog {
+  id             String   @id // client-generated (log_xxx)
+  cardId         String   @map("card_id")
+  userId         String   @map("user_id")
+  rating         Int      // 0-5
+  reviewedAt     DateTime @map("reviewed_at")
+  intervalBefore Int      @map("interval_before")
+  intervalAfter  Int      @map("interval_after")
+  syncedAt       DateTime @default(now()) @map("synced_at")
+
+  card Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, reviewedAt])
+  @@map("review_logs")
+}
