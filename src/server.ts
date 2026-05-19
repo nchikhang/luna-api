@@ -12,6 +12,7 @@ import { loadEnv } from '@/lib/env';
 import { disconnectPrisma } from '@/lib/prisma';
 import { authRoutes } from '@/routes/auth.routes';
 import { syncRoutes } from '@/routes/sync.routes';
+import { statsRoutes } from '@/routes/stats.routes';
 
 async function buildServer() {
   const env = loadEnv();
@@ -46,6 +47,7 @@ async function buildServer() {
   // Routes
   await app.register(authRoutes);
   await app.register(syncRoutes);
+  await app.register(statsRoutes);
 
   // Global error handler — không leak stack trace ra prod
   app.setErrorHandler((err: Error & { statusCode?: number }, req, reply) => {

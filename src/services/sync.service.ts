@@ -5,6 +5,7 @@ import type {
   SyncDeck,
   SyncPushRequest,
 } from '@/types/schemas';
+import { awardXp } from './xp.service';
 
 /**
  * ============================================================
@@ -51,6 +52,7 @@ export async function pushChanges(
 ): Promise<PushResult> {
   const conflictDecks: SyncDeck[] = [];
   const conflictCards: SyncCard[] = [];
+  const newlyInsertedLogs: Array<{ id: string; cardId: string; rating: number }> = [];
 
   // Wrap trong transaction để all-or-nothing
   await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
@@ -192,8 +194,27 @@ export async function pushChanges(
           intervalAfter: log.intervalAfter,
         },
       });
+
+      // *** PHASE G1.A: track để award XP sau transaction ***
+      newlyInsertedLogs.push({ id: log.id, cardId: log.cardId, rating: log.rating });
     }
   });
+
+  // Phase G1.A: Award XP cho các reviews mới (ngoài transaction để awardXp có tx riêng)
+  for (const log of newlyInsertedLogs) {
+    try {
+      const action = log.rating >= 3 ? 'REVIEW_CORRECT' : 'REVIEW_WRONG';
+      await awardXp({
+        userId,
+        action,
+        refId: log.id,
+        refType: 'review_log',
+        meta: { cardId: log.cardId, rating: log.rating },
+      });
+    } catch (err) {
+      console.warn('[Sync] Award XP failed:', (err as Error).message);
+    }
+  }
 
   return {
     syncedAt: new Date().toISOString(),

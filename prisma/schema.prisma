@@ -25,12 +25,21 @@ model User {
   passwordHash String    @map("password_hash")
   displayName  String    @map("display_name")
   level        String    @default("A1") // CEFRLevel: A1|A2|B1|B2|C1|C2
+
+  // Phase G1.A additions
+  dailyGoalXp  Int       @default(50) @map("daily_goal_xp")
+  timezone     String    @default("Asia/Ho_Chi_Minh")
+
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
   decks       Deck[]
   cards       Card[]
   reviewLogs  ReviewLog[]
+  // Phase G1.A relations
+  stats         UserStats?
+  xpEvents      XpEvent[]
+  dailyProgress DailyProgress[]
 
   @@map("users")
 }
@@ -106,4 +115,78 @@ model ReviewLog {
 
   @@index([userId, reviewedAt])
   @@map("review_logs")
+}
+
+// ============================================================
+// XP EVENTS — append-only log của mọi XP earned
+// ============================================================
+// Tại sao append-only? → audit trail, có thể replay tính lại total
+// nếu có bug formula. Cũng dễ phân tích pattern user.
+model XpEvent {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  // Loại action: review_correct, review_wrong, quiz_completed, lesson_completed,
+  // card_created, streak_bonus, achievement_unlocked
+  action    String
+  // Points earned (luôn dương)
+  points    Int
+  // Reference tới object liên quan (cardId, quizId, lessonId, ...)
+  refId     String?  @map("ref_id")
+  refType   String?  @map("ref_type") // 'card', 'quiz', 'lesson', ...
+  // Metadata bổ sung (JSON) - vd quiz score, time taken
+  meta      Json?
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, action])
+  @@map("xp_events")
+}
+
+// ============================================================
+// USER STATS — cached aggregate (denormalized cho performance)
+// ============================================================
+// Tránh phải SUM(xp_events) mỗi lần load profile.
+// Update mỗi lần xp_events insert (transaction).
+model UserStats {
+  userId       String   @id @map("user_id")
+  totalXp      Int      @default(0) @map("total_xp")
+  level        Int      @default(1)
+  currentStreak Int     @default(0) @map("current_streak")
+  longestStreak Int     @default(0) @map("longest_streak")
+  // ISO date của ngày streak gần nhất được +1
+  lastStreakDate String? @map("last_streak_date")
+  // Số card đã master (interval >= 21 ngày, theo SM-2)
+  cardsMastered Int     @default(0) @map("cards_mastered")
+  // Tổng số reviews đã làm
+  totalReviews  Int     @default(0) @map("total_reviews")
+
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([totalXp]) // cho leaderboard
+  @@map("user_stats")
+}
+
+// ============================================================
+// DAILY PROGRESS — XP earned per user per day
+// ============================================================
+// Phục vụ daily goal progress ring + streak calculation
+model DailyProgress {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  date      String   // ISO date YYYY-MM-DD theo timezone user
+  xpEarned  Int      @default(0) @map("xp_earned")
+  reviewsCount Int   @default(0) @map("reviews_count")
+  // Đạt daily goal hôm đó? (snapshot lúc đạt, không recompute khi user đổi goal)
+  goalMet   Boolean  @default(false) @map("goal_met")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@index([userId, date])
+  @@map("daily_progress")
 }
