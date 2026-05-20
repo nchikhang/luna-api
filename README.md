@@ -129,7 +129,7 @@ prisma/
 
 ## Production checklist
 
-- [ ] Đổi `JWT_SECRET` thành random 64+ ký tự
+- [x] Đổi `JWT_SECRET` thành random 64+ ký tự
 - [ ] Set `CORS_ORIGIN` cụ thể (không dùng `*`)
 - [ ] Set `NODE_ENV=production`
 - [ ] Setup HTTPS (Nginx reverse proxy hoặc Caddy)
