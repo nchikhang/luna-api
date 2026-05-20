@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { checkAndUnlock as checkAndUnlockBadges, type BadgeInfo } from './badge.service';
 
 /**
  * XP & Gamification service.
@@ -76,6 +77,7 @@ export interface AwardXpResult {
   levelUp: boolean;        // user vừa lên level
   streakUpdated: boolean;  // streak vừa +1
   currentStreak: number;
+  newBadges: BadgeInfo[];
 }
 
 /**
@@ -100,7 +102,7 @@ export async function awardXp(input: AwardXpInput): Promise<AwardXpResult> {
   const tz = input.timezone ?? (user as any).timezone ?? 'Asia/Ho_Chi_Minh';
   const today = getDateInTimezone(new Date(), tz);
 
-  return await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+  const transactionResult = await prisma.$transaction(async (tx) => {
     // 1. Check idempotent — nếu đã award với cùng (action, refId), skip
     if (input.refId) {
       const existing = await tx.xpEvent.findFirst({
@@ -125,6 +127,7 @@ export async function awardXp(input: AwardXpInput): Promise<AwardXpResult> {
           levelUp: false,
           streakUpdated: false,
           currentStreak: stats.currentStreak,
+          newBadges: [],
         };
       }
     }
@@ -255,6 +258,19 @@ export async function awardXp(input: AwardXpInput): Promise<AwardXpResult> {
       currentStreak: stats.currentStreak,
     };
   });
+
+  // Sau transaction: check badges (chạy ngoài để tránh long transaction)
+  // Nếu fail, không crash awardXp — badges sẽ unlock ở lần check sau.
+  let newBadges: BadgeInfo[] = [];
+  if (transactionResult.awarded) {
+    try {
+      newBadges = await checkAndUnlockBadges(input.userId);
+    } catch (err) {
+      console.warn('[XP] Badge check failed:', (err as Error).message);
+    }
+  }
+
+  return { ...transactionResult, newBadges };
 }
 
 // ============================================================

@@ -40,6 +40,7 @@ model User {
   stats         UserStats?
   xpEvents      XpEvent[]
   dailyProgress DailyProgress[]
+  badges        UserBadge[]
 
   @@map("users")
 }
@@ -189,4 +190,30 @@ model DailyProgress {
   @@unique([userId, date])
   @@index([userId, date])
   @@map("daily_progress")
+}
+
+// Badges catalog không lưu DB — hard-code ở src/lib/badges-registry.ts để:
+// 1. Easier deploy (không cần seed data)
+// 2. Type-safe (TypeScript enum)
+// 3. Migrate version bằng code, không bằng migration
+
+// ============================================================
+// USER BADGES — track badge user đã unlock
+// ============================================================
+model UserBadge {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  // badgeId tham chiếu tới BADGE_REGISTRY trong code, không phải foreign key
+  // Vd: 'first_steps', 'on_fire_7', 'centurion'
+  badgeId   String   @map("badge_id")
+
+  unlockedAt DateTime @default(now()) @map("unlocked_at")
+  // Snapshot stats lúc unlock — để hiển thị "unlocked when you had 100 cards"
+  snapshot  Json?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, badgeId])
+  @@index([userId, unlockedAt])
+  @@map("user_badges")
 }

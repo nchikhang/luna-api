@@ -13,6 +13,7 @@ import { disconnectPrisma } from '@/lib/prisma';
 import { authRoutes } from '@/routes/auth.routes';
 import { syncRoutes } from '@/routes/sync.routes';
 import { statsRoutes } from '@/routes/stats.routes';
+import { badgeRoutes } from '@/routes/badge.routes';
 
 async function buildServer() {
   const env = loadEnv();
@@ -48,6 +49,7 @@ async function buildServer() {
   await app.register(authRoutes);
   await app.register(syncRoutes);
   await app.register(statsRoutes);
+  await app.register(badgeRoutes);
 
   // Global error handler — không leak stack trace ra prod
   app.setErrorHandler((err: Error & { statusCode?: number }, req, reply) => {
