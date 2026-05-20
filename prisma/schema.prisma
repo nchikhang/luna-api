@@ -41,6 +41,7 @@ model User {
   xpEvents      XpEvent[]
   dailyProgress DailyProgress[]
   badges        UserBadge[]
+  lessonProgresses LessonProgress[]
 
   @@map("users")
 }
@@ -216,4 +217,128 @@ model UserBadge {
   @@unique([userId, badgeId])
   @@index([userId, unlockedAt])
   @@map("user_badges")
+}
+
+// ============================================================
+// COURSE — top-level theo CEFR level
+// ============================================================
+// Chỉ 6 rows: A1, A2, B1, B2, C1, C2.
+model Course {
+  id          String   @id // Vd: 'course_a1'
+  level       String   @unique // 'A1' | 'A2' | ... | 'C2'
+  title       String
+  description String?
+  // Order để sort cho mobile (A1=1, A2=2, ...)
+  sortOrder   Int      @default(0) @map("sort_order")
+
+  units Unit[]
+
+  @@map("courses")
+}
+
+// ============================================================
+// UNIT — chủ đề (Greetings, Food, Travel, ...)
+// ============================================================
+model Unit {
+  id          String   @id // Vd: 'unit_a1_greetings'
+  courseId    String   @map("course_id")
+  title       String   // "Lời chào & Giới thiệu"
+  description String?
+  icon        String?  // Emoji: '👋', '🍔', ...
+  sortOrder   Int      @default(0) @map("sort_order")
+
+  course  Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessons Lesson[]
+
+  @@index([courseId, sortOrder])
+  @@map("units")
+}
+
+// ============================================================
+// LESSON — bài học cụ thể, 5-15 phút
+// ============================================================
+model Lesson {
+  id          String   @id // Vd: 'lesson_a1_greetings_01'
+  unitId      String   @map("unit_id")
+  title       String   // "Chào hỏi cơ bản"
+  description String?
+  // Thứ tự trong unit — quan trọng cho linear unlock
+  sortOrder   Int      @map("sort_order")
+  // Estimated minutes cho mobile hiển thị
+  estimatedMinutes Int @default(5) @map("estimated_minutes")
+  // XP base khi pass (default 50)
+  xpReward    Int      @default(50) @map("xp_reward")
+
+  unit       Unit              @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  exercises  Exercise[]
+  progresses LessonProgress[]
+
+  @@unique([unitId, sortOrder])
+  @@index([unitId])
+  @@map("lessons")
+}
+
+// ============================================================
+// EXERCISE — bài tập trong lesson
+// ============================================================
+// type quyết định shape của `content` (JSON):
+//
+// type='vocabulary': giới thiệu từ mới — không cần input
+//   { word, meaning, pronunciation, exampleSentence, exampleTranslation }
+//
+// type='multiple_choice': chọn đáp án đúng
+//   { question, options: string[], correctIndex: number, explanation?: string }
+//
+// type='fill_blank': điền từ vào chỗ trống
+//   { sentence: string (có "___"), correctAnswers: string[] (accept variations),
+//     hint?: string, translation?: string }
+model Exercise {
+  id        String   @id // Vd: 'ex_a1_greetings_01_001'
+  lessonId  String   @map("lesson_id")
+  type      String   // 'vocabulary' | 'multiple_choice' | 'fill_blank'
+  // Order trong lesson — exercises chạy tuần tự
+  sortOrder Int      @map("sort_order")
+  // Payload JSON theo type — schema validated ở app layer
+  content   Json
+  // XP cho exercise đúng (default 5)
+  pointsCorrect Int  @default(5) @map("points_correct")
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([lessonId, sortOrder])
+  @@index([lessonId])
+  @@map("exercises")
+}
+
+// ============================================================
+// LESSON PROGRESS — track user đã làm gì
+// ============================================================
+// completedAt != null nghĩa là đã pass.
+// Score % để biết perfect (100) hay just-pass (80-99).
+model LessonProgress {
+  id          String    @id @default(cuid())
+  userId      String    @map("user_id")
+  lessonId    String    @map("lesson_id")
+
+  // Số lần user attempt
+  attempts    Int       @default(0)
+  // Best score % đạt được (0-100). null nếu chưa hoàn thành lần nào.
+  bestScore   Int?      @map("best_score")
+  // Time đã pass lần đầu (immutable)
+  firstCompletedAt DateTime? @map("first_completed_at")
+  // Time pass gần nhất
+  lastCompletedAt  DateTime? @map("last_completed_at")
+  // Snapshot exercises results lần gần nhất (để review)
+  // [{exerciseId, correct: boolean, userAnswer: string}]
+  lastResults Json?     @map("last_results")
+
+  // Sync metadata (cho khi sync 2 chiều giữa devices)
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, lessonId])
+  @@index([userId, updatedAt])
+  @@map("lesson_progress")
 }

@@ -14,6 +14,7 @@ import { authRoutes } from '@/routes/auth.routes';
 import { syncRoutes } from '@/routes/sync.routes';
 import { statsRoutes } from '@/routes/stats.routes';
 import { badgeRoutes } from '@/routes/badge.routes';
+import { lessonRoutes } from '@/routes/lesson.routes';
 
 async function buildServer() {
   const env = loadEnv();
@@ -50,6 +51,7 @@ async function buildServer() {
   await app.register(syncRoutes);
   await app.register(statsRoutes);
   await app.register(badgeRoutes);
+  await app.register(lessonRoutes);
 
   // Global error handler — không leak stack trace ra prod
   app.setErrorHandler((err: Error & { statusCode?: number }, req, reply) => {

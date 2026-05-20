@@ -67,6 +67,8 @@ export interface AwardXpInput {
   refType?: string;
   meta?: Record<string, unknown>;
   timezone?: string;  // override user timezone (test)
+  /** Override XP_REWARDS[action] với số custom. Dùng cho lessons (XP varies). */
+  customPoints?: number;
 }
 
 export interface AwardXpResult {
@@ -87,9 +89,14 @@ export interface AwardXpResult {
  * SKIP — không award lại. Cần thiết vì sync push có thể replay events.
  */
 export async function awardXp(input: AwardXpInput): Promise<AwardXpResult> {
-  const points = XP_REWARDS[input.action];
-  if (points === undefined) {
+  const defaultPoints = XP_REWARDS[input.action];
+  if (defaultPoints === undefined) {
     throw new Error(`Unknown XP action: ${input.action}`);
+  }
+  // Custom points override (e.g. lessons với multiplier/bonus dynamic)
+  const points = input.customPoints ?? defaultPoints;
+  if (points < 0) {
+    throw new Error('Custom points không được âm');
   }
 
   // Get user để biết timezone
