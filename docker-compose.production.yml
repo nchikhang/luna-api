@@ -1,0 +1,82 @@
+# Production stack cho Luna English.
+# Chạy trên vServer:  docker compose -f docker-compose.production.yml up -d
+#
+# Security design:
+# - Postgres KHÔNG expose port ra host → chỉ accessible từ trong network
+# - API expose port 3000 nhưng chỉ trên 127.0.0.1 (localhost của vServer)
+#   → Caddy proxy về 127.0.0.1:3000, không ai từ internet hit thẳng API được
+# - Caddy là entry point duy nhất từ internet (port 80, 443)
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: luna-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - luna_pgdata:/var/lib/postgresql/data
+    networks:
+      - luna-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: luna-api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_EXPIRES_IN: 30d
+      CORS_ORIGIN: ${CORS_ORIGIN}
+    ports:
+      # Chỉ bind localhost của vServer — không accessible từ internet
+      # Caddy là external interface duy nhất
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - luna-internal
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: luna-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    environment:
+      # Caddy đọc DOMAIN từ env để Caddyfile dùng
+      DOMAIN: ${DOMAIN}
+    # Caddy cần access internet để fetch Let's Encrypt cert
+    # và localhost để proxy về API
+    network_mode: host
+    # network_mode: host quan trọng vì Caddy proxy về 127.0.0.1:3000
+    # (port API đã bind ở host network)
+
+volumes:
+  luna_pgdata:
+    driver: local
+  caddy_data:
+    driver: local
+  caddy_config:
+    driver: local
+
+networks:
+  luna-internal:
+    driver: bridge

@@ -2,6 +2,7 @@ import cors from '@fastify/cors';
 import jwt from '@fastify/jwt';
 import sensible from '@fastify/sensible';
 import Fastify from 'fastify';
+import rateLimit from '@fastify/rate-limit';
 import {
   jsonSchemaTransform,
   serializerCompiler,
@@ -15,11 +16,13 @@ import { syncRoutes } from '@/routes/sync.routes';
 import { statsRoutes } from '@/routes/stats.routes';
 import { badgeRoutes } from '@/routes/badge.routes';
 import { lessonRoutes } from '@/routes/lesson.routes';
+import { prisma } from '@/lib/prisma';
 
 async function buildServer() {
   const env = loadEnv();
 
   const app = Fastify({
+    trustProxy: true,
     logger: {
       level: env.NODE_ENV === 'production' ? 'info' : 'debug',
       transport:
@@ -43,8 +46,26 @@ async function buildServer() {
     sign: { expiresIn: env.JWT_EXPIRES_IN },
   });
 
+  // Global rate limit fallback
+  await app.register(rateLimit, {
+    max: 200,
+    timeWindow: '1 minute',
+    // Trust X-Real-IP từ Caddy/Nginx proxy
+    keyGenerator: (req) => {
+      return (req.headers['x-real-ip'] as string) ?? req.ip ?? 'unknown';
+    },
+  });
+
   // Health check (không cần auth, dùng cho load balancer)
   app.get('/health', async () => ({ status: 'ok', timestamp: new Date().toISOString() }));
+  app.get('/health/db', async (req, reply) => {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      return { status: 'ok' };
+    } catch (err) {
+      reply.code(503).send({ status: 'error', error: 'DB unreachable' });
+    }
+  });
 
   // Routes
   await app.register(authRoutes);

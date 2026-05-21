@@ -1,0 +1,15 @@
+node_modules
+dist
+.env
+.env.local
+.env.development
+.git
+.gitignore
+.vscode
+.idea
+*.log
+README.md
+docker-compose.yml
+docker-compose.production.yml
+.dockerignore
+Dockerfile

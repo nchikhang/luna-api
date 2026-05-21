@@ -11,7 +11,15 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
   // POST /auth/register
   a.post(
     '/auth/register',
-    { schema: { body: registerSchema } },
+    {
+      config: {
+        rateLimit: {
+          max: 3,                  // 3 register/IP/giờ
+          timeWindow: '1 hour',
+        },
+      },
+      schema: { body: registerSchema },
+    },
     async (req, reply) => {
       try {
         const user = await authService.register(req.body);
@@ -29,7 +37,20 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
   // POST /auth/login
   a.post(
     '/auth/login',
-    { schema: { body: loginSchema } },
+    {
+      config: {
+        rateLimit: {
+          max: 5,                  // 5 lần thử trong window
+          timeWindow: '15 minutes',
+          keyGenerator: (req) => {
+            // Rate limit theo email để chống brute force 1 account
+            const body = req.body as { email?: string } | undefined;
+            return body?.email ?? req.ip ?? 'unknown';
+          },
+        },
+      },
+      schema: { body: loginSchema },
+    },
     async (req, reply) => {
       try {
         const user = await authService.login(req.body);

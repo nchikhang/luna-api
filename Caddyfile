@@ -1,0 +1,50 @@
+# Caddyfile cho Luna API
+# Caddy tự động:
+# - Fetch Let's Encrypt SSL cert cho {$DOMAIN}
+# - Redirect HTTP → HTTPS
+# - Renew cert mỗi 60 ngày
+# - HTTP/2, HTTP/3 default
+
+# DOMAIN được pass qua env (vd: luna-api.duckdns.org)
+{$DOMAIN} {
+    # Reverse proxy về API container chạy trên localhost:3000
+    reverse_proxy 127.0.0.1:3000 {
+        # Header forwarding để API biết real client IP (cho rate limit)
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+
+    # Security headers
+    header {
+        # Mobile app dùng JSON API, không có browser → CSP rộng OK
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "no-referrer"
+        # Hide Caddy version
+        -Server
+    }
+
+    # Compress response
+    encode gzip zstd
+
+    # Log mọi request (Caddy log JSON format → forward vào pino sau)
+    log {
+        output file /data/access.log {
+            roll_size 100mb
+            roll_keep 5
+        }
+        format json
+    }
+}
+
+# Health endpoint không qua HTTPS (dùng cho uptime monitoring)
+# Optional: dùng cho UptimeRobot mà không tốn cert verify
+:80 {
+    handle /health-http {
+        respond "OK" 200
+    }
+    # Mọi request khác → redirect lên HTTPS
+    redir https://{host}{uri} permanent
+}
