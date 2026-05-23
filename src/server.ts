@@ -3,6 +3,9 @@ import jwt from '@fastify/jwt';
 import sensible from '@fastify/sensible';
 import Fastify from 'fastify';
 import rateLimit from '@fastify/rate-limit';
+import multipart from '@fastify/multipart';
+import adminRoutes from '@/routes/admin.routes';
+import examUserRoutes from '@/routes/exam.routes';
 import {
   jsonSchemaTransform,
   serializerCompiler,
@@ -56,6 +59,13 @@ async function buildServer() {
     },
   });
 
+  // Register multipart support (cho upload DOCX)
+  await app.register(multipart, {
+    limits: {
+      fileSize: 10 * 1024 * 1024, // 10MB
+    },
+  });
+
   // Health check (không cần auth, dùng cho load balancer)
   app.get('/health', async () => ({ status: 'ok', timestamp: new Date().toISOString() }));
   app.get('/health/db', async (req, reply) => {
@@ -73,6 +83,8 @@ async function buildServer() {
   await app.register(statsRoutes);
   await app.register(badgeRoutes);
   await app.register(lessonRoutes);
+  await app.register(adminRoutes);
+  await app.register(examUserRoutes);
 
   // Global error handler — không leak stack trace ra prod
   app.setErrorHandler((err: Error & { statusCode?: number }, req, reply) => {

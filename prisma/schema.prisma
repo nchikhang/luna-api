@@ -12,6 +12,7 @@
 
 generator client {
   provider = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
 }
 
 datasource db {
@@ -25,6 +26,7 @@ model User {
   passwordHash String    @map("password_hash")
   displayName  String    @map("display_name")
   level        String    @default("A1") // CEFRLevel: A1|A2|B1|B2|C1|C2
+  role         UserRole  @default(user)
 
   // Phase G1.A additions
   dailyGoalXp  Int       @default(50) @map("daily_goal_xp")
@@ -42,6 +44,8 @@ model User {
   dailyProgress DailyProgress[]
   badges        UserBadge[]
   lessonProgresses LessonProgress[]
+  uploadedExams  Exam[]         @relation("UploadedExams")
+  examAttempts   ExamAttempt[]  @relation("ExamAttempts")
 
   @@map("users")
 }
@@ -341,4 +345,154 @@ model LessonProgress {
   @@unique([userId, lessonId])
   @@index([userId, updatedAt])
   @@map("lesson_progress")
+}
+
+// ---------- ENUMS ----------
+enum UserRole {
+  user
+  admin
+}
+
+enum ExamStatus {
+  draft       // admin upload, chưa publish
+  published   // user thấy được
+  archived    // hidden khỏi user nhưng giữ data
+}
+
+enum AttemptStatus {
+  in_progress
+  submitted
+  abandoned   // user mở bài rồi rời, > 24h không submit
+}
+
+// ---------- EXAM MODELS ----------
+model Exam {
+  id              String     @id @default(cuid())
+  title           String
+  subject         String?
+  grade           String?
+  examCode        String?    @map("exam_code")
+  instructions    String?    @db.Text
+  totalQuestions  Int        @map("total_questions")
+  
+  // Config flags
+  status          ExamStatus @default(draft)
+  showAnswersAfterSubmit Boolean @default(true) @map("show_answers_after_submit")
+  
+  // Source tracking
+  uploadedBy      String     @map("uploaded_by")
+  uploader        User       @relation("UploadedExams", fields: [uploadedBy], references: [id])
+  sourceFileName  String?    @map("source_file_name")
+  
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+  publishedAt     DateTime?  @map("published_at")
+  
+  // Relations
+  sections        Section[]
+  questions       Question[]
+  attempts        ExamAttempt[]
+  
+  @@map("exams")
+  @@index([status, publishedAt])
+  @@index([uploadedBy])
+}
+
+model Section {
+  id           String   @id @default(cuid())
+  examId       String   @map("exam_id")
+  exam         Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
+  
+  title        String
+  context      String?  @db.Text          // passage / dialog cho section
+  sortOrder    Int      @map("sort_order")
+  startQNum    Int      @map("start_q_num")  // câu đầu của section
+  endQNum      Int      @map("end_q_num")    // câu cuối
+  
+  createdAt    DateTime @default(now()) @map("created_at")
+  
+  @@map("sections")
+  @@index([examId, sortOrder])
+}
+
+model Question {
+  id            String   @id @default(cuid())
+  examId        String   @map("exam_id")
+  exam          Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
+  
+  number        Int                            // số thứ tự câu (1, 2, 3...)
+  text          String   @db.Text              // có thể rỗng nếu là fill-in-blank trong passage
+  correctAnswer String   @map("correct_answer") // A, B, C, hoặc D
+  explanation   String?  @db.Text              // optional, admin có thể add sau
+  
+  // Track which section this question belongs to
+  sectionId     String?  @map("section_id")
+  
+  createdAt     DateTime @default(now()) @map("created_at")
+  
+  // Relations
+  options       Option[]
+  answers       AttemptAnswer[]
+  
+  @@map("questions")
+  @@unique([examId, number])
+  @@index([examId])
+}
+
+model Option {
+  id          String   @id @default(cuid())
+  questionId  String   @map("question_id")
+  question    Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  
+  letter      String                  // A, B, C, hoặc D
+  text        String   @db.Text
+  
+  @@map("options")
+  @@unique([questionId, letter])
+  @@index([questionId])
+}
+
+model ExamAttempt {
+  id          String        @id @default(cuid())
+  examId      String        @map("exam_id")
+  exam        Exam          @relation(fields: [examId], references: [id])
+  
+  userId      String        @map("user_id")
+  user        User          @relation("ExamAttempts", fields: [userId], references: [id])
+  
+  status      AttemptStatus @default(in_progress)
+  
+  // Score
+  score       Int?                              // 0 - totalQuestions
+  totalQuestions Int           @map("total_questions")
+  correctCount Int?           @map("correct_count")
+  
+  startedAt   DateTime      @default(now()) @map("started_at")
+  submittedAt DateTime?     @map("submitted_at")
+  
+  // Relations
+  answers     AttemptAnswer[]
+  
+  @@map("exam_attempts")
+  @@index([userId, status])
+  @@index([examId, status])
+  @@index([userId, examId])
+}
+
+model AttemptAnswer {
+  id              String      @id @default(cuid())
+  attemptId       String      @map("attempt_id")
+  attempt         ExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  
+  questionId      String      @map("question_id")
+  question        Question    @relation(fields: [questionId], references: [id])
+  
+  selectedAnswer  String?     @map("selected_answer")  // A/B/C/D, null = không chọn
+  isCorrect       Boolean?    @map("is_correct")       // null = chưa submit hoặc câu missing answer
+  
+  answeredAt      DateTime    @default(now()) @map("answered_at")
+  
+  @@map("attempt_answers")
+  @@unique([attemptId, questionId])
+  @@index([attemptId])
 }

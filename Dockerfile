@@ -39,7 +39,8 @@ FROM node:20-alpine AS prod
 WORKDIR /app
 
 # OpenSSL needed cho Prisma trên Alpine
-RUN apk add --no-cache openssl
+RUN apk add --no-cache openssl python3 py3-pip && \
+    pip3 install --break-system-packages python-docx==1.1.2
 
 # Non-root user cho security
 RUN addgroup -g 1001 -S luna && adduser -S luna -u 1001 -G luna
@@ -48,6 +49,8 @@ RUN addgroup -g 1001 -S luna && adduser -S luna -u 1001 -G luna
 COPY --from=build --chown=luna:luna /app/dist ./dist
 COPY --from=build --chown=luna:luna /app/node_modules ./node_modules
 COPY --from=build --chown=luna:luna /app/prisma ./prisma
+COPY --from=build --chown=luna:luna /app/seeds ./seeds
+COPY --from=build --chown=luna:luna /app/scripts ./scripts
 COPY --from=build --chown=luna:luna /app/package.json ./
 
 USER luna
