@@ -455,7 +455,7 @@ model Option {
 model ExamAttempt {
   id          String        @id @default(cuid())
   examId      String        @map("exam_id")
-  exam        Exam          @relation(fields: [examId], references: [id])
+  exam        Exam          @relation(fields: [examId], references: [id], onDelete: Cascade)
   
   userId      String        @map("user_id")
   user        User          @relation("ExamAttempts", fields: [userId], references: [id])
@@ -485,7 +485,7 @@ model AttemptAnswer {
   attempt         ExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
   
   questionId      String      @map("question_id")
-  question        Question    @relation(fields: [questionId], references: [id])
+  question        Question    @relation(fields: [questionId], references: [id], onDelete: Cascade)
   
   selectedAnswer  String?     @map("selected_answer")  // A/B/C/D, null = không chọn
   isCorrect       Boolean?    @map("is_correct")       // null = chưa submit hoặc câu missing answer

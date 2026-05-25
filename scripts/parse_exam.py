@@ -139,17 +139,64 @@ def normalize_text(s: str) -> str:
     return s.strip()
 
 
+def normalize_keep_newlines(s: str) -> str:
+    """Like normalize_text but preserves \n. Collapse only horizontal whitespace."""
+    # Split by newlines, normalize each line, rejoin
+    lines = s.split('\n')
+    lines = [re.sub(r'[ \t]+', ' ', l).strip() for l in lines]
+    # Remove leading/trailing empty lines but keep middle ones
+    while lines and not lines[0]:
+        lines.pop(0)
+    while lines and not lines[-1]:
+        lines.pop()
+    return '\n'.join(lines)
+
+def paragraph_to_markdown(p) -> str:
+    """
+    Convert paragraph runs → markdown string.
+    - Bold runs → **text**
+    - Non-bold → text
+    - Trim each run, normalize whitespace within run
+    """
+    parts = []
+    for r in p.runs:
+        if not r.text:
+            continue
+        text = r.text
+        # Don't trim — keep spaces between bold/non-bold
+        if r.bold and text.strip():
+            # Bold: wrap in **
+            stripped = text.strip()
+            leading = text[:len(text) - len(text.lstrip())]
+            trailing = text[len(text.rstrip()):]
+            parts.append(f"{leading}**{stripped}**{trailing}")
+        else:
+            parts.append(text)
+    result = ''.join(parts).strip()
+    # Cleanup: merge consecutive bold markers, remove standalone bold punctuation
+    result = re.sub(r'\*\*([^*]+)\*\*\s*\*\*([^*]+)\*\*', r'**\1\2**', result)
+    result = re.sub(r'\*\*([\.\,\:\;\?\!])\*\*', r'\1', result)  # **.** → .
+    return result
+
+
 def split_options_from_text(text: str) -> tuple[str, list[Option]]:
     """Extract options A/B/C/D from text containing stem + options inline."""
+    # Strip markdown bold markers before detecting option boundaries
+    # (vì regex \b A \b không match qua **A.**)
+    clean = re.sub(r'\*\*', '', text)
+    
     positions = {}
     idx = 0
     for L in ['A', 'B', 'C', 'D']:
-        m = re.search(rf'{L}\s*[.\:]', text[idx:])
+        m = re.search(rf'\b{L}\s*[.\:]', clean[idx:])
         if m:
             positions[L] = (idx + m.start(), idx + m.end())
             idx = idx + m.end()
         else:
-            return (normalize_text(text), [])
+            return (normalize_keep_newlines(text), [])
+    
+    # Use `clean` for content extraction (no bold markers)
+    text = clean
     
     keys = ['A', 'B', 'C', 'D']
     options = []
@@ -159,7 +206,7 @@ def split_options_from_text(text: str) -> tuple[str, list[Option]]:
         opt_text = normalize_text(text[start:end])
         options.append(Option(letter=k, text=opt_text))
     
-    stem = normalize_text(text[:positions['A'][0]])
+    stem = normalize_keep_newlines(text[:positions['A'][0]])
     return (stem, options)
 
 
@@ -219,7 +266,7 @@ def parse_exam(docx_path: str) -> Exam:
         nonlocal current_qnum, current_text_parts
         if current_qnum is None:
             return
-        full_text = ' '.join(current_text_parts).strip()
+        full_text = '\n'.join(current_text_parts).strip()
         stem, options = split_options_from_text(full_text)
         questions[current_qnum] = Question(
             number=current_qnum, text=stem, options=options
@@ -233,7 +280,7 @@ def parse_exam(docx_path: str) -> Exam:
             if not current_section.questionRange:
                 current_section.questionRange = [qnum, qnum]
                 if pending_context:
-                    current_section.context = ' '.join(pending_context)
+                    current_section.context = '\n\n'.join(pending_context)
                     pending_context = []
             else:
                 current_section.questionRange[1] = qnum
@@ -244,10 +291,18 @@ def parse_exam(docx_path: str) -> Exam:
     ]
 
     def is_section_header(p, text):
-        is_bold = bool(p.runs) and all(r.bold for r in p.runs if r.text.strip())
-        if not is_bold:
-            return False
-        return any(kw.lower() in text.lower() for kw in SECTION_KEYWORDS)
+        """
+        Detect section header. Strategy:
+        1. Match section keyword (vd "Read the following", "Mark the letter")
+        2. Must come at start of paragraph (not mid-sentence)
+        Note: KHÔNG require bold vì admin có thể quên format đậm
+        """
+        text_lower = text.lower()
+        for kw in SECTION_KEYWORDS:
+            kw_lower = kw.lower()
+            if text_lower.startswith(kw_lower) or text_lower[:5] + kw_lower in text_lower[:50]:
+                return True
+        return False
 
     for p in exam_paras:
         text = p.text.strip()
@@ -284,9 +339,12 @@ def parse_exam(docx_path: str) -> Exam:
             pending_context = []
         else:
             if current_qnum is not None:
-                current_text_parts.append(text)
+                current_text_parts.append(paragraph_to_markdown(p) or text)
             elif current_section and not current_section.questionRange:
-                pending_context.append(text)
+                # Convert paragraph với formatting → markdown
+                md = paragraph_to_markdown(p)
+                if md:
+                    pending_context.append(md)
 
     finalize()
     if current_section and current_section.questionRange:

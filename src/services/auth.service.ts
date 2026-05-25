@@ -20,6 +20,7 @@ interface UserRecord {
   email: string;
   displayName: string;
   level: string;
+  role: 'user' | 'admin';
   createdAt: Date;
 }
 
@@ -29,6 +30,7 @@ function toPublic(u: UserRecord): UserPublic {
     email: u.email,
     displayName: u.displayName,
     level: u.level as CEFRLevel,
+    role: u.role,
     createdAt: u.createdAt.toISOString(),
   };
 }

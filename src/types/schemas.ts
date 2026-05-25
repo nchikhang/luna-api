@@ -25,6 +25,7 @@ export const userPublicSchema = z.object({
   email: z.string().email(),
   displayName: z.string(),
   level: cefrLevelSchema,
+  role: z.enum(['user', 'admin']).default('user'),
   createdAt: z.string(),
 });
 export type UserPublic = z.infer<typeof userPublicSchema>;
